@@ -2,6 +2,8 @@ import numpy as np
 from inertia import *
 from rotation_matrices import *
 
+DENSITY = 7800
+
 class Vizner:
     def __init__(self):
         self.params = {
@@ -18,15 +20,16 @@ class Vizner:
         }
 
         self.dymanics_params = {
-            'density': 7800,
+            'density': DENSITY,
             'r': 0.02,
             'mass': {
-                'l1': 7800 * self.params['l1'] * np.pi * 0.02**2,
-                'd1': 7800 * self.params['d'] * np.pi *0.02**2,
-                'l2': 7800 * self.params['l2'] * np.pi * 0.02**2,
-                'l2_1': 7800 * self.params['l2'] * np.pi * 0.02**2,
-                'd2': 7800 * self.params['d'] * np.pi *0.02**2,
-                'l3': 7800 * self.params['l3'] * np.pi * 0.02**2
+                'l1': DENSITY * self.params['l1'] * np.pi * 0.02**2,
+                'd1': DENSITY * self.params['d'] * np.pi *0.02**2,
+                'l2': DENSITY * self.params['l2'] * np.pi * 0.02**2,
+                'l2_1': DENSITY * self.params['l2'] * np.pi * 0.02**2,
+                'd2': DENSITY * self.params['d'] * np.pi *0.02**2,
+                'l3': DENSITY * self.params['l3'] * np.pi * 0.02**2,
+                'payload': 1
             }
         }
 
@@ -84,8 +87,8 @@ class Vizner:
         l3 = self.params['l3']
         d = self.params['d']
 
-        l1_vel = [q1_dot, 0, 0]
-        d1_vel = [q1_dot, 0, 0]
+        l1_vel = [0, 0, 0]
+        d1_vel = [0, 0, 0]
         l2_vel =   [l2/2 * np.cos(q2) * q1_dot, -l2/2 * np.sin(q2) * q2_dot, l2/2 * np.cos(q2) * q2_dot]
         l2_1_vel = [l2/2 * np.cos(q2) * q1_dot, -l2/2 * np.sin(q2) * q2_dot, l2/2 * np.cos(q2) * q2_dot]
         d2_vel = [l2 * np.cos(q2) * q1_dot, -l2 * np.sin(q2) * q2_dot, l2 * np.cos(q2) * q2_dot]
@@ -118,8 +121,8 @@ class Vizner:
 
         l1_vel = [0, 0, q1_dot]
         d1_vel = [0, 0, q1_dot]
-        l2_vel =   [0, -q2_dot, q1_dot]
-        l2_1_vel = [0, -q2_dot, q1_dot]
+        l2_vel =   [-q2_dot, 0, q1_dot]
+        l2_1_vel = [-q2_dot, 0, q1_dot]
         d2_vel = [0, 0, q1_dot]
         l3_vel = [0, 0, q1_dot]
         ee_vel = [0, 0, q1_dot]
@@ -133,3 +136,62 @@ class Vizner:
             'l3': l3_vel,
             'end_effector': ee_vel
         }
+
+    def kinetic_energy(self, q, q_dot, payload=False):
+        q1 = q['q1']
+        q2 = q['q2']
+        q3 = q['q3']
+        
+        q1_dot = q_dot['q1']
+        q2_dot = q_dot['q2']
+        q3_dot = q_dot['q3']
+
+        l1 = self.params['l1']
+        l2 = self.params['l2']
+        l3 = self.params['l3']
+        d = self.params['d']
+
+        velocities = self.__linear_velocity(q, q_dot)
+        angular_velocities = self.__anular_velocity(q, q_dot)
+
+        T = 0
+        for link in ['l1', 'd1', 'l2', 'l2_1', 'd2', 'l3']:
+            v = np.array(velocities[link])
+            w = np.array(angular_velocities[link])
+            m = self.dymanics_params['mass'][link]
+            I = self.local_inertia_tensors[link]
+            if link in ('l2', 'l2_1'):
+                R = rot_theta(q2 - np.pi / 2)
+            else:
+                R = np.eye(3)
+            T += 0.5 * m * np.dot(v, v) + 0.5 * np.dot(w, R @ I @ R.T @ w)
+        
+        if payload:
+            T += 0.5 * self.dymanics_params['mass']['payload'] * np.dot(velocities['end_effector'], velocities['end_effector'])
+
+        return T
+
+    def potential_energy(self, q, payload=False):
+        q1 = q['q1']
+        q2 = q['q2']
+        q3 = q['q3']
+
+        l1 = self.params['l1']
+        l2 = self.params['l2']
+        l3 = self.params['l3']
+        d = self.params['d']
+
+        g = 9.81
+
+        positions = self.forward_kinematics(q)
+
+        U = 0
+        for link in ['l1', 'd1', 'l2', 'l2_1', 'd2', 'l3']:
+            z = positions[link][2]
+            m = self.dymanics_params['mass'][link]
+            U += m * g * z
+
+        if payload:
+            U += self.dymanics_params['mass']['payload'] * g * positions['end_effector'][2]
+
+        return U
